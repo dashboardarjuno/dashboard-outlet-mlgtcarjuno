@@ -166,9 +166,20 @@
             <div id="auth-login-content" hidden>
                 <form id="auth-email-form" style="display:grid;gap:10px">
                     <input id="auth-email-input" type="email" autocomplete="username" required placeholder="Email karyawan" style="width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:12px;padding:12px 14px;font-size:14px">
-                    <button type="submit" id="auth-email-submit" class="auth-login-btn">Kirim link login</button>
+                    <input id="auth-password-input" type="password" autocomplete="current-password" required placeholder="Password Firebase" style="width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:12px;padding:12px 14px;font-size:14px">
+                    <button type="submit" id="auth-email-submit" class="auth-login-btn">Masuk</button>
                 </form>
-                <p class="auth-note">Gunakan email karyawan. Link masuk hanya memberi akses jika email terdaftar di DATA KARYAWAN.</p>
+                <button type="button" id="auth-set-password-link" class="auth-password-setup-link">Belum punya password? Buat password Firebase</button>
+                <p class="auth-note">Gunakan email karyawan yang terdaftar di DATA KARYAWAN.</p>
+                <div id="auth-password-setup" hidden>
+                    <p class="auth-note">Email terverifikasi. Buat password baru untuk akun Firebase ini.</p>
+                    <form id="auth-password-setup-form" style="display:grid;gap:10px">
+                        <input id="auth-new-password" type="password" autocomplete="new-password" minlength="6" required placeholder="Password baru (minimal 6 karakter)" style="width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:12px;padding:12px 14px;font-size:14px">
+                        <input id="auth-confirm-password" type="password" autocomplete="new-password" minlength="6" required placeholder="Ulangi password baru" style="width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:12px;padding:12px 14px;font-size:14px">
+                        <button type="submit" id="auth-save-password" class="auth-login-btn">Simpan password</button>
+                    </form>
+                    <button type="button" id="auth-cancel-password-setup" class="auth-password-setup-link">Batal</button>
+                </div>
             </div>
         </div>
     </div>
@@ -1318,7 +1329,7 @@
     <script src="js/theme-switcher.js"></script>
     <script src="js/core.js?v=2026.10.21.2"></script>
     <!-- Firebase Authentication: dimuat setelah core agar endpoint/config siap -->
-    <script src="js/auth.js?v=2026.11.29.3"></script>
+    <script src="js/auth.js?v=2026.11.29.5"></script>
     <script src="js/team.js?v=2026.10.21.3"></script>
     <script src="js/absensi.js?v=2026.11.29.2"></script>
     <script src="js/off-cuti.js?v=2026.10.03.1"></script>

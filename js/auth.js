@@ -1,16 +1,25 @@
 (function () {
     'use strict';
-    const EMAIL_LINK_KEY = 'arjunohub_firebase_email_link_v1';
+    const PASSWORD_SETUP_KEY = 'arjunohub_firebase_password_setup_v1';
     const gate = document.getElementById('auth-gate');
     const loginForm = document.getElementById('auth-email-form');
     const emailInput = document.getElementById('auth-email-input');
+    const passwordInput = document.getElementById('auth-password-input');
     const loginBtn = document.getElementById('auth-email-submit');
+    const setPasswordLinkBtn = document.getElementById('auth-set-password-link');
+    const passwordSetupPanel = document.getElementById('auth-password-setup');
+    const passwordSetupForm = document.getElementById('auth-password-setup-form');
+    const newPasswordInput = document.getElementById('auth-new-password');
+    const confirmPasswordInput = document.getElementById('auth-confirm-password');
+    const cancelPasswordSetupBtn = document.getElementById('auth-cancel-password-setup');
     const gateState = document.getElementById('auth-gate-state');
     const loginContent = document.getElementById('auth-login-content');
     let firebaseAuth = null;
     let pendingAuthMessage = '';
-    let pendingEmailLink = false;
-    let completingEmailLink = false;
+    let pendingPasswordSetupLink = false;
+    let completingPasswordSetupLink = false;
+    let passwordSetupEmployee = null;
+    let passwordSetupEmail = '';
 
     function escapeAuthHtml(value) {
         return String(value == null ? '' : value).replace(/[&<>'"]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[ch]));
@@ -32,9 +41,12 @@
             gateState.innerHTML = message ? '<div style="font-size:12px;color:' + color + ';text-align:center">' + escapeAuthHtml(message) + '</div>' : '';
         }
         if (loginContent) loginContent.hidden = false;
+        if (loginForm) loginForm.hidden = false;
+        if (setPasswordLinkBtn) setPasswordLinkBtn.hidden = false;
+        if (passwordSetupPanel) passwordSetupPanel.hidden = true;
         if (loginBtn) {
             loginBtn.disabled = false;
-            loginBtn.textContent = pendingEmailLink ? 'Lanjutkan login' : 'Kirim link login';
+            loginBtn.textContent = pendingPasswordSetupLink ? 'Lanjutkan verifikasi' : 'Masuk';
         }
     }
     function buildInitialsAvatar_(nama) {
@@ -94,12 +106,17 @@
         if (code === 'auth/invalid-email') return 'Format email belum benar.';
         if (code === 'auth/too-many-requests') return 'Terlalu banyak percobaan. Coba lagi beberapa saat lagi.';
         if (code === 'auth/network-request-failed') return 'Gagal terhubung ke Firebase. Periksa koneksi internet.';
-        if (code === 'auth/operation-not-allowed') return 'Login Email Link belum diaktifkan di Firebase.';
+        if (code === 'auth/operation-not-allowed') return 'Provider Email/Password atau Email Link belum diaktifkan di Firebase.';
+        if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+            return 'Email atau password salah. Untuk membuat password, gunakan tautan verifikasi email.';
+        }
         if (code === 'auth/invalid-action-code' || code === 'auth/expired-action-code') {
-            return 'Link login tidak valid atau sudah kedaluwarsa. Minta link baru.';
+            return 'Link verifikasi tidak valid atau sudah kedaluwarsa. Minta link baru.';
         }
         if (code === 'auth/missing-email') return 'Masukkan email yang menerima link login.';
         if (code === 'auth/unauthorized-continue-uri') return 'Domain dashboard belum diizinkan di konfigurasi Firebase.';
+        if (code === 'auth/weak-password') return 'Password minimal 6 karakter.';
+        if (code === 'auth/requires-recent-login') return 'Sesi verifikasi sudah kedaluwarsa. Minta link baru untuk membuat password.';
         return (error && error.message) || 'Login Firebase gagal. Silakan coba lagi.';
     }
 
@@ -109,9 +126,21 @@
             const idToken = await user.getIdToken();
             const data = await gasPost({action: 'checkUser', idToken: idToken});
             if (data && data.success && data.bound === true && data.employee && data.email) {
+                const requestedEmail = String(localStorage.getItem(PASSWORD_SETUP_KEY) || '').trim().toLowerCase();
+                if (pendingPasswordSetupLink || requestedEmail === String(data.email).trim().toLowerCase()) {
+                    pendingPasswordSetupLink = false;
+                    completingPasswordSetupLink = false;
+                    localStorage.removeItem(PASSWORD_SETUP_KEY);
+                    passwordSetupEmployee = data.employee;
+                    passwordSetupEmail = data.email;
+                    showPasswordSetup('Email terverifikasi. Buat password baru untuk akun Firebase ini.');
+                    return;
+                }
                 return finishApp(data.email, data.employee, idToken);
             }
             if (data && data.code === 'EMAIL_NOT_VERIFIED') {
+                pendingPasswordSetupLink = false;
+                completingPasswordSetupLink = false;
                 try {
                     await user.sendEmailVerification();
                     pendingAuthMessage = 'Email belum diverifikasi. Link verifikasi sudah dikirim; cek inbox atau folder spam, lalu login kembali.';
@@ -124,9 +153,13 @@
             const message = data && data.code === 'NEED_BINDING'
                 ? 'Email belum terdaftar. Hubungi Admin.'
                 : ((data && data.message) || 'Email tidak memiliki akses.');
+            pendingPasswordSetupLink = false;
+            completingPasswordSetupLink = false;
             pendingAuthMessage = message;
             await firebaseAuth.signOut();
         } catch (err) {
+            pendingPasswordSetupLink = false;
+            completingPasswordSetupLink = false;
             pendingAuthMessage = err.message || 'Gagal memverifikasi akun Firebase. Coba lagi.';
             if (firebaseAuth && firebaseAuth.currentUser) {
                 try {
@@ -140,11 +173,62 @@
         }
     }
 
+    function showPasswordSetup(message) {
+        gate && gate.classList.remove('auth-hidden');
+        document.documentElement.classList.remove('auth-ready');
+        if (loginContent) loginContent.hidden = false;
+        if (loginForm) loginForm.hidden = true;
+        if (setPasswordLinkBtn) setPasswordLinkBtn.hidden = true;
+        if (passwordSetupPanel) passwordSetupPanel.hidden = false;
+        if (gateState) {
+            gateState.hidden = !message;
+            gateState.innerHTML = message
+                ? '<div style="font-size:12px;color:#166534;text-align:center">' + escapeAuthHtml(message) + '</div>'
+                : '';
+        }
+    }
+
+    async function saveNewPassword(event) {
+        event.preventDefault();
+        const password = newPasswordInput ? newPasswordInput.value : '';
+        const confirmation = confirmPasswordInput ? confirmPasswordInput.value : '';
+        if (password.length < 6) return showPasswordSetup('Password minimal 6 karakter.');
+        if (password !== confirmation) return showPasswordSetup('Konfirmasi password tidak sama.');
+
+        const user = firebaseAuth && firebaseAuth.currentUser;
+        if (!user || !passwordSetupEmployee || !passwordSetupEmail) {
+            await signOutUser();
+            return showLogin('Sesi verifikasi tidak ditemukan. Minta link baru.');
+        }
+
+        setLoading('Menyimpan password Firebase...');
+        const saveButton = document.getElementById('auth-save-password');
+        if (saveButton) saveButton.disabled = true;
+        try {
+            await user.updatePassword(password);
+            const idToken = await user.getIdToken(true);
+            localStorage.removeItem(PASSWORD_SETUP_KEY);
+            if (newPasswordInput) newPasswordInput.value = '';
+            if (confirmPasswordInput) confirmPasswordInput.value = '';
+            finishApp(passwordSetupEmail, passwordSetupEmployee, idToken);
+            passwordSetupEmployee = null;
+            passwordSetupEmail = '';
+        } catch (err) {
+            showPasswordSetup(firebaseErrorMessage_(err));
+        } finally {
+            if (saveButton) saveButton.disabled = false;
+        }
+    }
+
     async function signOutUser() {
         window.dashboardAuth.employee = null;
         window.dashboardAuth.email = '';
         window.dashboardAuth.idToken = '';
-        localStorage.removeItem(EMAIL_LINK_KEY);
+        localStorage.removeItem(PASSWORD_SETUP_KEY);
+        pendingPasswordSetupLink = false;
+        completingPasswordSetupLink = false;
+        passwordSetupEmployee = null;
+        passwordSetupEmail = '';
         if (!firebaseAuth) {
             showLogin();
             return;
@@ -160,27 +244,25 @@
         window.history.replaceState({}, document.title, window.location.pathname);
     }
 
-    async function completeEmailLinkSignIn(emailOverride) {
+    async function completePasswordSetupLink(emailOverride) {
         if (!firebaseAuth || !firebaseAuth.isSignInWithEmailLink(window.location.href)) return;
-        pendingEmailLink = true;
-        if (completingEmailLink) return;
-        const email = String(emailOverride || (emailInput && emailInput.value) || localStorage.getItem(EMAIL_LINK_KEY) || '').trim();
+        pendingPasswordSetupLink = true;
+        if (completingPasswordSetupLink) return;
+        const email = String(emailOverride || (emailInput && emailInput.value) || localStorage.getItem(PASSWORD_SETUP_KEY) || '').trim();
         if (!email) {
-            showLogin('Link terbuka. Masukkan email yang menerima link untuk menyelesaikan login.');
+            showLogin('Link verifikasi terbuka. Masukkan email yang menerima link untuk melanjutkan.');
             return;
         }
 
-        completingEmailLink = true;
-        setLoading('Memverifikasi link login...');
+        completingPasswordSetupLink = true;
+        setLoading('Memverifikasi email...');
         try {
             await firebaseAuth.signInWithEmailLink(email, window.location.href);
-            pendingEmailLink = false;
-            completingEmailLink = false;
-            localStorage.removeItem(EMAIL_LINK_KEY);
+            localStorage.removeItem(PASSWORD_SETUP_KEY);
             clearEmailLinkUrl_();
         } catch (err) {
-            pendingEmailLink = false;
-            completingEmailLink = false;
+            pendingPasswordSetupLink = false;
+            completingPasswordSetupLink = false;
             clearEmailLinkUrl_();
             showLogin(firebaseErrorMessage_(err));
         }
@@ -212,21 +294,21 @@
 
             firebaseAuth = window.firebase.auth();
             await firebaseAuth.setPersistence(window.firebase.auth.Auth.Persistence.LOCAL);
-            pendingEmailLink = firebaseAuth.isSignInWithEmailLink(window.location.href);
-            if (emailInput && localStorage.getItem(EMAIL_LINK_KEY)) {
-                emailInput.value = localStorage.getItem(EMAIL_LINK_KEY);
+            pendingPasswordSetupLink = firebaseAuth.isSignInWithEmailLink(window.location.href);
+            if (emailInput && localStorage.getItem(PASSWORD_SETUP_KEY)) {
+                emailInput.value = localStorage.getItem(PASSWORD_SETUP_KEY);
             }
             firebaseAuth.onAuthStateChanged(function (user) {
                 if (user) {
-                    if (pendingEmailLink && !completingEmailLink) {
-                        completeEmailLinkSignIn();
+                    if (pendingPasswordSetupLink && !completingPasswordSetupLink) {
+                        completePasswordSetupLink();
                         return;
                     }
                     verifyFirebaseUser(user);
                     return;
                 }
-                if (pendingEmailLink) {
-                    completeEmailLinkSignIn();
+                if (pendingPasswordSetupLink) {
+                    completePasswordSetupLink();
                     return;
                 }
                 const message = pendingAuthMessage;
@@ -323,12 +405,25 @@
         if (!email) return showLogin('Masukkan email karyawan.');
 
         try {
-            if (pendingEmailLink || firebaseAuth.isSignInWithEmailLink(window.location.href)) {
-                pendingEmailLink = true;
-                await completeEmailLinkSignIn(email);
+            if (pendingPasswordSetupLink || firebaseAuth.isSignInWithEmailLink(window.location.href)) {
+                pendingPasswordSetupLink = true;
+                await completePasswordSetupLink(email);
                 return;
             }
+            await firebaseAuth.signInWithEmailAndPassword(email, passwordInput ? passwordInput.value : '');
+            if (passwordInput) passwordInput.value = '';
+        } catch (err) {
+            if (passwordInput) passwordInput.value = '';
+            showLogin(firebaseErrorMessage_(err));
+        }
+    });
+    setPasswordLinkBtn && setPasswordLinkBtn.addEventListener('click', async function () {
+        if (!firebaseAuth) return showLogin('Firebase Authentication belum siap. Muat ulang halaman.');
+        const email = emailInput ? emailInput.value.trim() : '';
+        if (!email) return showLogin('Masukkan email karyawan terlebih dahulu.');
 
+        setPasswordLinkBtn.disabled = true;
+        try {
             const continueUrl = new URL(window.location.href);
             continueUrl.search = '';
             continueUrl.hash = '';
@@ -336,11 +431,15 @@
                 url: continueUrl.toString(),
                 handleCodeInApp: true
             });
-            localStorage.setItem(EMAIL_LINK_KEY, email);
-            showLogin('Link login sudah dikirim ke email. Buka inbox, lalu klik link untuk masuk.', true);
+            localStorage.setItem(PASSWORD_SETUP_KEY, email);
+            showLogin('Link verifikasi untuk membuat password sudah dikirim. Buka inbox, lalu klik link-nya.', true);
         } catch (err) {
             showLogin(firebaseErrorMessage_(err));
+        } finally {
+            setPasswordLinkBtn.disabled = false;
         }
     });
+    passwordSetupForm && passwordSetupForm.addEventListener('submit', saveNewPassword);
+    cancelPasswordSetupBtn && cancelPasswordSetupBtn.addEventListener('click', signOutUser);
     initializeFirebaseAuth();
 })();
