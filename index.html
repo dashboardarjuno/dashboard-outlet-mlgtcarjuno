@@ -165,10 +165,11 @@
             <div id="auth-gate-state"><div class="auth-loading"><span class="auth-spinner"></span><span>Memeriksa sesi...</span></div></div>
             <div id="auth-login-content" hidden>
                 <form id="auth-email-form" style="display:grid;gap:10px">
-                    <input id="auth-email-input" type="email" autocomplete="email" required placeholder="Email karyawan" style="width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:12px;padding:12px 14px;font-size:14px">
-                    <button type="submit" id="auth-email-submit" class="auth-google-btn"><i class="fa-solid fa-envelope"></i><span>Masuk dengan Email</span></button>
+                    <input id="auth-email-input" type="email" autocomplete="username" required placeholder="Email karyawan" style="width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:12px;padding:12px 14px;font-size:14px">
+                    <input id="auth-password-input" type="password" autocomplete="current-password" required placeholder="Password Firebase" style="width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:12px;padding:12px 14px;font-size:14px">
+                    <button type="submit" id="auth-email-submit" class="auth-login-btn"><span>Masuk</span></button>
                 </form>
-                <p class="auth-note">Gunakan email yang terdaftar di DATA KARYAWAN.</p>
+                <p class="auth-note">Gunakan akun Firebase yang emailnya sudah terdaftar di DATA KARYAWAN.</p>
             </div>
         </div>
     </div>
@@ -1318,9 +1319,9 @@
     <script src="js/theme-switcher.js"></script>
     <script src="js/core.js?v=2026.10.21.2"></script>
     <!-- Firebase Authentication: dimuat setelah core agar endpoint/config siap -->
-    <script src="js/auth.js?v=2026.10.03.1"></script>
+    <script src="js/auth.js?v=2026.11.29.2"></script>
     <script src="js/team.js?v=2026.10.21.3"></script>
-    <script src="js/absensi.js?v=2026.10.03.1"></script>
+    <script src="js/absensi.js?v=2026.11.29.2"></script>
     <script src="js/off-cuti.js?v=2026.10.03.1"></script>
     <script src="js/kas.js?v=2026.10.03.1"></script>
     <script src="js/banner.js?v=2026.10.03.1"></script>

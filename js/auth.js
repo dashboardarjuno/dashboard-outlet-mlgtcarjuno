@@ -1,12 +1,14 @@
 (function () {
     'use strict';
-    const AUTH_EMAIL_KEY = 'arjunohub_login_email_v2';
     const gate = document.getElementById('auth-gate');
     const loginForm = document.getElementById('auth-email-form');
     const emailInput = document.getElementById('auth-email-input');
+    const passwordInput = document.getElementById('auth-password-input');
     const loginBtn = document.getElementById('auth-email-submit');
     const gateState = document.getElementById('auth-gate-state');
     const loginContent = document.getElementById('auth-login-content');
+    let firebaseAuth = null;
+    let pendingAuthMessage = '';
 
     function escapeAuthHtml(value) {
         return String(value == null ? '' : value).replace(/[&<>'"]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[ch]));
@@ -16,7 +18,7 @@
         if (loginContent) loginContent.hidden = true;
         if (gateState) {
             gateState.hidden = false;
-            gateState.innerHTML = '<div class="auth-loading"><span class="auth-spinner"></span><span>' + escapeAuthHtml(message || 'Memeriksa email...') + '</span></div>';
+            gateState.innerHTML = '<div class="auth-loading"><span class="auth-spinner"></span><span>' + escapeAuthHtml(message || 'Memeriksa akun Firebase...') + '</span></div>';
         }
     }
     function showLogin(message) {
@@ -28,7 +30,6 @@
         }
         if (loginContent) loginContent.hidden = false;
         if (loginBtn) loginBtn.disabled = false;
-        if (emailInput) emailInput.focus();
     }
     function buildInitialsAvatar_(nama) {
         const clean = String(nama || '').trim();
@@ -70,7 +71,7 @@
     }
     window.renderAuthProfile = renderAuthProfile;
 
-    function finishApp(email, employee) {
+    function finishApp(email, employee, idToken) {
         gate && gate.classList.add('auth-hidden');
         document.documentElement.classList.add('auth-ready');
         document.documentElement.dataset.authUser = email;
@@ -78,30 +79,114 @@
         document.querySelectorAll('[data-auth-email]').forEach(el => el.textContent = email);
         window.dashboardAuth.employee = employee || null;
         window.dashboardAuth.email = email;
-        localStorage.setItem(AUTH_EMAIL_KEY, email);
+        window.dashboardAuth.idToken = idToken;
         renderAuthProfile();
         window.dispatchEvent(new CustomEvent('arjunohub:employee-ready', {detail: employee || null}));
     }
-    async function verifyEmail(email) {
-        const cleanEmail = String(email || '').trim().toLowerCase();
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) return showLogin('Format email belum benar.');
-        setLoading('Memeriksa email karyawan...');
+    function firebaseErrorMessage_(error) {
+        const code = error && error.code;
+        if (code === 'auth/invalid-email') return 'Format email belum benar.';
+        if (code === 'auth/too-many-requests') return 'Terlalu banyak percobaan. Coba lagi beberapa saat lagi.';
+        if (code === 'auth/network-request-failed') return 'Gagal terhubung ke Firebase. Periksa koneksi internet.';
+        if (code === 'auth/operation-not-allowed') return 'Login email/password belum diaktifkan di Firebase.';
+        if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+            return 'Email atau password salah.';
+        }
+        return (error && error.message) || 'Login Firebase gagal. Silakan coba lagi.';
+    }
+
+    async function verifyFirebaseUser(user) {
+        setLoading('Memverifikasi akun Firebase...');
         try {
-            const data = await gasJsonp('checkUser', {email: cleanEmail}, {cacheMs: 0, timeoutMs: 10000});
-            if (data && data.success && data.bound === true && data.employee) return finishApp(cleanEmail, data.employee);
+            const idToken = await user.getIdToken();
+            const data = await gasPost({action: 'checkUser', idToken: idToken});
+            if (data && data.success && data.bound === true && data.employee && data.email) {
+                return finishApp(data.email, data.employee, idToken);
+            }
+            if (data && data.code === 'EMAIL_NOT_VERIFIED') {
+                try {
+                    await user.sendEmailVerification();
+                    pendingAuthMessage = 'Email belum diverifikasi. Link verifikasi sudah dikirim; cek inbox atau folder spam, lalu login kembali.';
+                } catch (verificationError) {
+                    pendingAuthMessage = 'Email belum diverifikasi dan link verifikasi gagal dikirim: ' + firebaseErrorMessage_(verificationError);
+                }
+                await firebaseAuth.signOut();
+                return;
+            }
             const message = data && data.code === 'NEED_BINDING'
                 ? 'Email belum terdaftar. Hubungi Admin.'
                 : ((data && data.message) || 'Email tidak memiliki akses.');
-            showLogin(message);
+            pendingAuthMessage = message;
+            await firebaseAuth.signOut();
         } catch (err) {
-            showLogin(err.message || 'Gagal terhubung ke server.');
+            pendingAuthMessage = err.message || 'Gagal memverifikasi akun Firebase. Coba lagi.';
+            if (firebaseAuth && firebaseAuth.currentUser) {
+                try {
+                    await firebaseAuth.signOut();
+                } catch (signOutError) {
+                    console.error('Gagal mengakhiri sesi Firebase yang tidak valid:', signOutError);
+                }
+            }
+            showLogin(pendingAuthMessage);
+            pendingAuthMessage = '';
         }
     }
-    function signOutUser() {
-        localStorage.removeItem(AUTH_EMAIL_KEY);
+
+    async function signOutUser() {
         window.dashboardAuth.employee = null;
         window.dashboardAuth.email = '';
-        showLogin();
+        window.dashboardAuth.idToken = '';
+        if (!firebaseAuth) {
+            showLogin();
+            return;
+        }
+        try {
+            await firebaseAuth.signOut();
+        } catch (err) {
+            showLogin('Gagal keluar dari akun Firebase: ' + firebaseErrorMessage_(err));
+        }
+    }
+
+    async function loadScript_(src) {
+        await new Promise(function (resolve, reject) {
+            const script = document.createElement('script');
+            script.src = src;
+            script.async = true;
+            script.onload = resolve;
+            script.onerror = function () { reject(new Error('Gagal memuat Firebase SDK. Periksa koneksi internet.')); };
+            document.head.appendChild(script);
+        });
+    }
+
+    async function initializeFirebaseAuth() {
+        setLoading('Menyiapkan Firebase Authentication...');
+        try {
+            const config = await gasJsonp('getAuthConfig', {}, {cacheMs: 0, timeoutMs: 10000});
+            if (!config || !config.success || !config.firebaseConfig) {
+                throw new Error((config && config.message) || 'Firebase Authentication belum dikonfigurasi oleh Admin.');
+            }
+
+            await loadScript_('https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js');
+            await loadScript_('https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js');
+            if (!window.firebase || !window.firebase.auth) throw new Error('Firebase SDK tidak tersedia.');
+            if (!window.firebase.apps.length) window.firebase.initializeApp(config.firebaseConfig);
+
+            firebaseAuth = window.firebase.auth();
+            await firebaseAuth.setPersistence(window.firebase.auth.Auth.Persistence.LOCAL);
+            firebaseAuth.onAuthStateChanged(function (user) {
+                if (user) {
+                    verifyFirebaseUser(user);
+                    return;
+                }
+                const message = pendingAuthMessage;
+                pendingAuthMessage = '';
+                showLogin(message);
+            }, function (err) {
+                showLogin('Gagal memeriksa sesi Firebase: ' + firebaseErrorMessage_(err));
+            });
+        } catch (err) {
+            showLogin(err.message || 'Gagal menyiapkan Firebase Authentication.');
+        }
     }
 
     document.querySelectorAll('.auth-profile-menu').forEach(function (menu) {
@@ -167,16 +252,33 @@
     window.addEventListener('scroll', function () { closeAllProfileMenus(); }, true);
     window.addEventListener('resize', function () { closeAllProfileMenus(); });
 
-    window.dashboardAuth = {employee: null, email: '', signOut: signOutUser};
-    loginForm && loginForm.addEventListener('submit', event => {
-        event.preventDefault();
-        if (loginBtn) loginBtn.disabled = true;
-        verifyEmail(emailInput ? emailInput.value : '');
-    });
+    window.dashboardAuth = {
+        employee: null,
+        email: '',
+        idToken: '',
+        signOut: signOutUser,
+        getIdToken: async function () {
+            if (!firebaseAuth || !firebaseAuth.currentUser) throw new Error('Sesi Firebase tidak ditemukan.');
+            return await firebaseAuth.currentUser.getIdToken();
+        }
+    };
     document.querySelectorAll('[data-auth-logout]').forEach(btn => btn.addEventListener('click', signOutUser));
-    const savedEmail = localStorage.getItem(AUTH_EMAIL_KEY);
-    if (savedEmail) {
-        if (emailInput) emailInput.value = savedEmail;
-        verifyEmail(savedEmail);
-    } else showLogin();
+    localStorage.removeItem('arjunohub_login_email_v2');
+    loginForm && loginForm.addEventListener('submit', async function (event) {
+        event.preventDefault();
+        if (!firebaseAuth) return showLogin('Firebase Authentication belum siap. Muat ulang halaman.');
+        if (loginBtn) loginBtn.disabled = true;
+        setLoading('Masuk ke Firebase...');
+        try {
+            await firebaseAuth.signInWithEmailAndPassword(
+                emailInput ? emailInput.value.trim() : '',
+                passwordInput ? passwordInput.value : ''
+            );
+            if (passwordInput) passwordInput.value = '';
+        } catch (err) {
+            if (passwordInput) passwordInput.value = '';
+            showLogin(firebaseErrorMessage_(err));
+        }
+    });
+    initializeFirebaseAuth();
 })();

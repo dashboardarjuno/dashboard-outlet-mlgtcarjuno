@@ -245,8 +245,8 @@
 
             const loggedEmployee = window.dashboardAuth && window.dashboardAuth.employee;
             const loggedEmail = window.dashboardAuth && window.dashboardAuth.email;
-            if (!loggedEmployee || !loggedEmployee.nik || !loggedEmail) {
-                showPopup('error', 'Akun Tidak Valid', 'Silakan keluar lalu login kembali menggunakan email karyawan yang terdaftar.');
+            if (!loggedEmployee || !loggedEmployee.nik || !loggedEmail || !window.dashboardAuth.idToken) {
+                showPopup('error', 'Akun Tidak Valid', 'Silakan login kembali menggunakan akun Google karyawan yang terdaftar.');
                 return;
             }
 
@@ -261,7 +261,7 @@
             const tipe = tipeChecked ? tipeChecked.value : null;
 
             if (!nik || !nama || !jabatan) {
-                showPopup('warning', 'Data Belum Lengkap', 'Harap masukkan NIK dan lakukan Cek NIK terlebih dahulu!');
+                showPopup('warning', 'Data Karyawan Belum Lengkap', 'Data akun karyawan belum lengkap. Hubungi Admin.');
                 return;
             }
 
@@ -295,12 +295,21 @@
             }
 
             const btnSubmit = document.getElementById("btn-submit-absen");
+            let idToken;
+            try {
+                idToken = await window.dashboardAuth.getIdToken();
+            } catch (err) {
+                showPopup('error', 'Sesi Login Berakhir', 'Silakan login kembali sebelum mengirim absensi.');
+                window.dashboardAuth.signOut();
+                return;
+            }
+
             btnSubmit.disabled = true;
             btnSubmit.innerHTML = `<i class="fa-solid fa-spinner animate-spin"></i> Menyimpan...`;
 
             const payload = {
                 action: "submitAbsen",
-                email: loggedEmail,
+                idToken: idToken,
                 nik: nik,
                 nama: nama,
                 jabatan: jabatan,
@@ -330,6 +339,9 @@
                         if (typeof maybeShowQscSelfCheckPrompt === 'function') maybeShowQscSelfCheckPrompt(tipe, nik, nama);
                     });
                 } else {
+                    if (result.code === 'INVALID_TOKEN' || result.code === 'TOKEN_REQUIRED') {
+                        window.dashboardAuth.signOut();
+                    }
                     showPopup('error', 'Absensi Gagal', result.message);
                 }
             } catch (err) {
