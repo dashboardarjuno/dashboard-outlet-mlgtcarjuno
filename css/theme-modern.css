@@ -1215,7 +1215,6 @@ html[data-theme="modern"] body{background:var(--v3-bg)!important;color:var(--v3-
  html[data-theme="modern"] .modern-card-arrow{position:absolute!important;right:22px!important;bottom:22px!important}
  html[data-theme="modern"] .modern-section-title{grid-area:title!important;margin:0!important;align-self:end!important;padding:0 4px!important}
  html[data-theme="modern"] .modern-section-title span{font-size:9px!important;letter-spacing:.15em!important}
- html[data-theme="modern"] .modern-section-title:after{content:"Menu yang paling sering digunakan";display:block;font-size:13px;font-weight:700;color:#23263d;margin-top:5px}
  html[data-theme="modern"] .modern-quick-actions{grid-area:quick!important;display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr))!important;gap:12px!important}
  html[data-theme="modern"] .modern-quick-actions>button{min-height:138px!important;border-radius:22px!important;padding:18px!important;background:#fff!important;border:1px solid var(--v3-line)!important;box-shadow:0 8px 26px rgba(37,42,72,.045)!important;align-items:flex-start!important;text-align:left!important}
  html[data-theme="modern"] .modern-quick-actions>button:hover{transform:translateY(-5px)!important;box-shadow:0 18px 38px rgba(37,42,72,.10)!important;border-color:#d8d5ff!important}
