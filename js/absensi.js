@@ -91,6 +91,7 @@
         async function openAbsensiModal() {
             openModal('modal-absensi');
             getGPSLocation();
+            syncLoggedEmployeeToAbsensi();
 
             if (employeeList.length === 0) {
                 const ready = await loadInitialData();
@@ -98,6 +99,7 @@
                     showPopup('warning', 'Data Belum Siap', 'Data karyawan belum berhasil dimuat. Cek koneksi lalu tekan Mulai Absensi kembali.');
                     return;
                 }
+                syncLoggedEmployeeToAbsensi();
             }
 
             // Rekap hari ini tidak boleh menahan pembukaan form Absensi.
@@ -105,45 +107,31 @@
         }
 
         function verifyNIK() {
-            // 1. Ambil elemen terlebih dahulu
-            const nikVal = document.getElementById('input-nik').value.trim().toUpperCase();
+            syncLoggedEmployeeToAbsensi();
+        }
+
+        function syncLoggedEmployeeToAbsensi() {
+            const employee = window.dashboardAuth && window.dashboardAuth.employee;
+            const elNik = document.getElementById('input-nik');
             const namaInput = document.getElementById('input-nama');
             const jabatanInput = document.getElementById('input-jabatan');
 
-            // 2. CEK KEAMANAN ELEMEN (Tambahan Baru)
-            if (!namaInput || !jabatanInput) {
+            if (!elNik || !namaInput || !jabatanInput) {
                 console.error("Elemen form input tidak ditemukan!");
                 return;
             }
 
-            // 3. CEK KEAMANAN DATA (Tambahan Baru)
-            if (!employeeList || !Array.isArray(employeeList)) {
-                showPopup('error', 'Data Belum Siap', 'Data karyawan sedang dimuat, mohon tunggu sebentar...');
+            if (!employee || !employee.nik) {
+                elNik.value = '';
+                namaInput.value = '';
+                jabatanInput.value = '';
+                showPopup('error', 'Akun Tidak Terikat', 'Akun login belum terhubung ke data karyawan.');
                 return;
             }
 
-            // 4. Lanjut ke kode lama Anda...
-            if (!nikVal) {
-                showPopup('warning', 'Perhatian', 'Silahkan masukkan NIK karyawan terlebih dahulu!');
-                return;
-            }
-
-            if (!employeeList || employeeList.length === 0) {
-                showPopup('warning', 'Data Belum Siap', 'Data karyawan belum dimuat. Mohon tunggu sebentar atau refresh halaman.');
-                return;
-            }
-
-            // Cari karyawan berdasarkan NIK
-            const found = findEmployeeByNik(nikVal);
-
-            if (found) {
-                namaInput.value = found.nama || found.Nama || '';
-                jabatanInput.value = found.jabatan || found.Jabatan || '';
-            } else {
-                namaInput.value = "";
-                jabatanInput.value = "";
-                showPopup('error', 'NIK Tidak Ditemukan', 'Pastikan NIK sudah terdaftar di sheet DATA KARYAWAN.');
-            }
+            elNik.value = employee.nik || '';
+            namaInput.value = employee.nama || employee.Nama || '';
+            jabatanInput.value = employee.jabatan || employee.Jabatan || '';
         }
 
         function getGPSLocation() {
@@ -253,9 +241,21 @@
                 return;
             }
 
-            const nik = elNik.value.trim().toUpperCase();
-            const nama = elNama.value.trim();
-            const jabatan = elJabatan.value.trim();
+            syncLoggedEmployeeToAbsensi();
+
+            const loggedEmployee = window.dashboardAuth && window.dashboardAuth.employee;
+            const loggedEmail = window.dashboardAuth && window.dashboardAuth.email;
+            if (!loggedEmployee || !loggedEmployee.nik || !loggedEmail) {
+                showPopup('error', 'Akun Tidak Valid', 'Silakan keluar lalu login kembali menggunakan email karyawan yang terdaftar.');
+                return;
+            }
+
+            const nik = normKey(loggedEmployee.nik);
+            const nama = String(loggedEmployee.nama || loggedEmployee.Nama || '').trim();
+            const jabatan = String(loggedEmployee.jabatan || loggedEmployee.Jabatan || '').trim();
+            elNik.value = nik;
+            elNama.value = nama;
+            elJabatan.value = jabatan;
 
             const tipeChecked = document.querySelector('input[name="tipe_absen"]:checked');
             const tipe = tipeChecked ? tipeChecked.value : null;
@@ -300,6 +300,7 @@
 
             const payload = {
                 action: "submitAbsen",
+                email: loggedEmail,
                 nik: nik,
                 nama: nama,
                 jabatan: jabatan,
@@ -323,6 +324,7 @@
                         closeModal("modal-absensi");
                         document.getElementById("form-absensi").reset();
                         photoBase64 = null;
+                        syncLoggedEmployeeToAbsensi();
                         if (typeof loadTodayAttendance === 'function') await loadTodayAttendance();
                         // BARU: prompt checklist QSC (hanya untuk CHECKIN/REST_OUT/CHECKOUT, ditangani di dalam qsc.js)
                         if (typeof maybeShowQscSelfCheckPrompt === 'function') maybeShowQscSelfCheckPrompt(tipe, nik, nama);
